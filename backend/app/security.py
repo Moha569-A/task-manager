@@ -6,25 +6,52 @@ no native dependencies). Stored format:
 
     pbkdf2_sha256$<iterations>$<salt_hex>$<hash_hex>
 
-Tokens: signed JWTs (HS256) valid for 7 days. In production, set a strong
-random value via the TASKFLOW_SECRET environment variable.
+Tokens: signed JWTs (HS256) valid for 7 days.
+
+Environment:
+    TASKFLOW_SECRET  — JWT signing key. REQUIRED when TASKFLOW_ENV=production
+                       (the app refuses to boot without it). In development a
+                       fixed placeholder is used, with a loud warning.
+    TASKFLOW_ENV     — "development" (default) or "production".
 """
 from __future__ import annotations
 
 import hashlib
 import hmac
+import logging
 import os
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import jwt
 
-SECRET_KEY = os.environ.get("TASKFLOW_SECRET", "taskflow-dev-secret-change-me-in-prod")
+logger = logging.getLogger("taskflow.security")
+
+APP_ENV = os.environ.get("TASKFLOW_ENV", "development").lower()
+
+SECRET_KEY = os.environ.get("TASKFLOW_SECRET")
+if not SECRET_KEY:
+    if APP_ENV == "production":
+        # Fail fast: never boot a production instance with a forgeable key.
+        raise RuntimeError(
+            "TASKFLOW_SECRET is not set. Refusing to start in production — "
+            "generate one with `openssl rand -hex 32` and export it."
+        )
+    SECRET_KEY = "taskflow-dev-secret-do-not-use-in-prod"
+    logger.warning(
+        "TASKFLOW_SECRET is not set — using the built-in development key. "
+        "Tokens are forgeable by anyone who can read this repo. "
+        "Set TASKFLOW_SECRET before deploying."
+    )
+
 ALGORITHM = "HS256"
 ISSUER = "taskflow"
 ACCESS_TOKEN_EXPIRE_DAYS = 7
 
-_PBKDF2_ITERATIONS = 120_000
+# OWASP password-storage guidance for PBKDF2-HMAC-SHA256 (600k iterations).
+# The iteration count is embedded in the stored hash, so raising this value
+# only affects *new* hashes — existing hashes still verify correctly.
+_PBKDF2_ITERATIONS = 600_000
 
 
 def hash_password(password: str) -> str:
@@ -48,7 +75,7 @@ def verify_password(password: str, stored_hash: str) -> bool:
 
 
 def create_access_token(user_id: int, email: str) -> str:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     payload = {
         "sub": str(user_id),           # subject = user id
         "email": email,

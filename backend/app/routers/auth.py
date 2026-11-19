@@ -6,13 +6,20 @@ from sqlalchemy.orm import Session
 from ..database import get_db
 from ..deps import get_current_user
 from ..models import User
+from ..ratelimit import rate_limit_auth
 from ..schemas import AuthResponse, UserCreate, UserLogin, UserOut
 from ..security import create_access_token, hash_password, verify_password
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 
-@router.post("/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
+# Rate-limited per IP: this is the brute-force surface of the app.
+@router.post(
+    "/register",
+    response_model=AuthResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(rate_limit_auth)],
+)
 def register(payload: UserCreate, db: Session = Depends(get_db)):
     email = payload.email.strip().lower()
 
@@ -36,7 +43,7 @@ def register(payload: UserCreate, db: Session = Depends(get_db)):
     return AuthResponse(access_token=token, user=UserOut.model_validate(user))
 
 
-@router.post("/login", response_model=AuthResponse)
+@router.post("/login", response_model=AuthResponse, dependencies=[Depends(rate_limit_auth)])
 def login(payload: UserLogin, db: Session = Depends(get_db)):
     email = payload.email.strip().lower()
     user = db.scalar(select(User).where(User.email == email))

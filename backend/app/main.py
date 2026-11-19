@@ -4,6 +4,8 @@ TaskFlow API — application entry point.
 Wires together the database, routers (auth / tasks / dashboard), demo-data
 seeding and static serving of the frontend SPA from /frontend.
 """
+import logging
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -14,6 +16,9 @@ from fastapi.staticfiles import StaticFiles
 from .database import Base, SessionLocal, engine
 from .routers import auth, dashboard, tasks
 from .seed import seed_if_empty
+
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+logger = logging.getLogger("taskflow")
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 FRONTEND_DIR = PROJECT_ROOT / "frontend"
@@ -28,7 +33,7 @@ async def lifespan(app: FastAPI):
         seed_if_empty(db)
     finally:
         db.close()
-    print("[taskflow] API ready — docs at /docs")
+    logger.info("API ready — docs at /docs")
     yield
 
 
@@ -39,14 +44,18 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# Permissive CORS so the API can also be consumed by a separately hosted frontend.
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=False,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# CORS. The SPA is served same-origin, so no CORS is needed by default.
+# To let a separately hosted frontend call the API, set e.g.
+#   TASKFLOW_CORS_ORIGINS="https://app.example.com"   (comma-separated, or * )
+_cors_origins = [o.strip() for o in os.environ.get("TASKFLOW_CORS_ORIGINS", "").split(",") if o.strip()]
+if _cors_origins:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=_cors_origins,
+        allow_credentials=False,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
 # API routes (registered BEFORE the static catch-all mount).
 app.include_router(auth.router)
