@@ -1,9 +1,20 @@
-# Python
+# Byte-compiled / build artifacts
 __pycache__/
 *.pyc
 *.pyo
+build/
+dist/
+*.egg-info/
+
+# Virtualenvs
 .venv/
 venv/
+
+# Test/lint caches
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
 
 # Local database & runtime data
 data/
@@ -17,3 +28,6 @@ data/
 
 # Logs
 *.log
+
+# Env files (never commit secrets)
+.env
