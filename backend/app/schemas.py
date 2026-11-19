@@ -5,10 +5,8 @@ These double as the OpenAPI documentation you see at /docs.
 """
 from datetime import date, datetime
 from enum import Enum
-from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, Field
-
 
 # ---------------------------------------------------------------- enums
 
@@ -60,20 +58,20 @@ class AuthResponse(BaseModel):
 
 class TaskCreate(BaseModel):
     title: str = Field(min_length=1, max_length=200)
-    description: Optional[str] = Field(default=None, max_length=2000)
+    description: str | None = Field(default=None, max_length=2000)
     status: TaskStatus = TaskStatus.pending
     priority: TaskPriority = TaskPriority.medium
-    due_date: Optional[date] = None
+    due_date: date | None = None
 
 
 class TaskUpdate(BaseModel):
     """PATCH semantics: omitted fields stay unchanged, explicit null clears."""
 
-    title: Optional[str] = Field(default=None, min_length=1, max_length=200)
-    description: Optional[str] = Field(default=None, max_length=2000)
-    status: Optional[TaskStatus] = None
-    priority: Optional[TaskPriority] = None
-    due_date: Optional[date] = None
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=2000)
+    status: TaskStatus | None = None
+    priority: TaskPriority | None = None
+    due_date: date | None = None
 
 
 class TaskOut(BaseModel):
@@ -82,11 +80,11 @@ class TaskOut(BaseModel):
     id: int
     user_id: int
     title: str
-    description: Optional[str]
+    description: str | None
     status: TaskStatus
     priority: TaskPriority
-    due_date: Optional[date]
-    completed_at: Optional[datetime]
+    due_date: date | None
+    completed_at: datetime | None
     created_at: datetime
     updated_at: datetime
 
