@@ -1,0 +1,27 @@
+[project]
+name = "taskflow"
+version = "1.0.0"
+requires-python = ">=3.12"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+
+[tool.ruff.lint]
+select = [
+  "E",    # pycodestyle errors
+  "W",    # pycodestyle warnings
+  "F",    # pyflakes
+  "I",    # isort
+  "UP",   # pyupgrade
+  "B",    # flake8-bugbear
+  "RUF",  # ruff-specific
+]
+ignore = [
+  "B008",  # Depends()/Query() in argument defaults is the FastAPI idiom
+  "E501",  # line length handled by formatter / code review
+  "UP042", # `class X(str, Enum)` is the documented FastAPI pattern (pre-3.12 StrEnum compat)
+]
+
+[tool.pytest.ini_options]
+testpaths = ["backend/tests"]
