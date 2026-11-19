@@ -1,0 +1,27 @@
+services:
+  app:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      TASKFLOW_ENV: production
+      TASKFLOW_SECRET: ${TASKFLOW_SECRET:?Set TASKFLOW_SECRET in your environment or .env}
+      # Uncomment to run against Postgres instead of the embedded SQLite file:
+      # TASKFLOW_DATABASE_URL: postgresql+psycopg://taskflow:taskflow@db:5432/taskflow
+    volumes:
+      - taskflow-data:/app/data
+    restart: unless-stopped
+
+  # Optional Postgres (requires `psycopg[binary]` added to requirements):
+  # db:
+  #   image: postgres:17-alpine
+  #   environment:
+  #     POSTGRES_USER: taskflow
+  #     POSTGRES_PASSWORD: taskflow
+  #     POSTGRES_DB: taskflow
+  #   volumes:
+  #     - pg-data:/var/lib/postgresql/data
+
+volumes:
+  taskflow-data:
+  # pg-data:
