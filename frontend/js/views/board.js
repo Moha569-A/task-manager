@@ -22,7 +22,8 @@ let tasks = [];
 export async function renderBoard(container) {
   container.innerHTML = spinner();
   try {
-    tasks = await api("/tasks");
+    // A kanban needs the full picture; raise the page size explicitly.
+    tasks = await api("/tasks", { params: { limit: 500 } });
   } catch (err) {
     container.innerHTML = `<div class="empty-state"><span class="empty-icon">${icon(
       "alert-circle",

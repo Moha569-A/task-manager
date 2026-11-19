@@ -85,7 +85,41 @@ export async function renderTasks(container) {
     loadList();
   });
 
+  // The row-action listener is attached ONCE here — not inside renderList.
+  // renderList runs after every load/filter/mutation, and re-binding on the
+  // same (never-replaced) #tasks-list element stacked duplicate handlers:
+  // after N re-renders, one click fired N PATCH/DELETE requests.
+  container.querySelector("#tasks-list").addEventListener("click", onListClick);
+
   await loadList();
+}
+
+async function onListClick(e) {
+  const btn = e.target.closest("[data-action]");
+  if (!btn) return;
+  const row = btn.closest(".task-row");
+  const task = tasks.find((t) => t.id === +row.dataset.id);
+  if (!task) return;
+
+  const action = btn.dataset.action;
+  try {
+    if (action === "toggle") {
+      const next = NEXT_STATUS[task.status];
+      await api(`/tasks/${task.id}`, { method: "PATCH", body: { status: next } });
+      toast(`Moved to ${STATUS_LABELS[next]}`);
+      loadList();
+    } else if (action === "edit") {
+      openTaskModal(task, loadList);
+    } else if (action === "delete") {
+      const ok = await confirmDialog("Delete this task?", `"${task.title}" will be permanently removed.`);
+      if (!ok) return;
+      await api(`/tasks/${task.id}`, { method: "DELETE" });
+      toast("Task deleted");
+      loadList();
+    }
+  } catch (err) {
+    toast(err.message, "error");
+  }
 }
 
 async function loadList() {
@@ -95,7 +129,7 @@ async function loadList() {
 
   try {
     tasks = await api("/tasks", {
-      params: { status: state.status, priority: state.priority, q: state.q, sort: state.sort },
+      params: { status: state.status, priority: state.priority, q: state.q, sort: state.sort, limit: 500 },
     });
     renderList(listEl);
   } catch (err) {
@@ -149,32 +183,6 @@ function renderList(listEl) {
       </div>`
       )
       .join("")}`;
-
-  listEl.addEventListener("click", async (e) => {
-    const btn = e.target.closest("[data-action]");
-    if (!btn) return;
-    const row = btn.closest(".task-row");
-    const task = tasks.find((t) => t.id === +row.dataset.id);
-    if (!task) return;
-
-    const action = btn.dataset.action;
-    try {
-      if (action === "toggle") {
-        const next = NEXT_STATUS[task.status];
-        await api(`/tasks/${task.id}`, { method: "PATCH", body: { status: next } });
-        toast(`Moved to ${STATUS_LABELS[next]}`);
-        loadList();
-      } else if (action === "edit") {
-        openTaskModal(task, loadList);
-      } else if (action === "delete") {
-        const ok = await confirmDialog("Delete this task?", `"${task.title}" will be permanently removed.`);
-        if (!ok) return;
-        await api(`/tasks/${task.id}`, { method: "DELETE" });
-        toast("Task deleted");
-        loadList();
-      }
-    } catch (err) {
-      toast(err.message, "error");
-    }
-  });
+  // NOTE: no event binding here — clicks are handled by the single delegated
+  // listener attached once in renderTasks() (onListClick).
 }

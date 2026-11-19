@@ -23,7 +23,11 @@ export async function renderDashboard(container) {
 
   let s;
   try {
-    s = await api("/dashboard/summary");
+    // Send the browser's local date so overdue/due-today/weekly stats match
+    // the user's day, not the server's timezone.
+    const now = new Date();
+    const clientDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    s = await api("/dashboard/summary", { params: { client_date: clientDate } });
   } catch (err) {
     container.innerHTML = emptyState("alert-circle", "Couldn't load your dashboard", err.message);
     return;
