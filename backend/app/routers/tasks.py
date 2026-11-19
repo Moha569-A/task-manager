@@ -8,8 +8,7 @@ Business rules enforced here:
     moving it back out clears the stamp. This powers the weekly activity chart.
   * Sorting/filtering — status, priority, full-text search and 4 sort orders.
 """
-from datetime import datetime, timezone
-from typing import Optional
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import Select, case, or_, select
@@ -18,9 +17,9 @@ from sqlalchemy.orm import Session
 from ..database import get_db
 from ..deps import get_current_user
 from ..models import Task, TaskPriority, User
-from ..schemas import TaskCreate, TaskOut, TaskPriority as TaskPriorityEnum
+from ..schemas import TaskCreate, TaskOut, TaskUpdate
+from ..schemas import TaskPriority as TaskPriorityEnum
 from ..schemas import TaskStatus as TaskStatusEnum
-from ..schemas import TaskUpdate
 
 router = APIRouter(prefix="/api/tasks", tags=["tasks"])
 
@@ -44,17 +43,24 @@ def _apply_status_transition(task: Task, new_status: str) -> None:
     if new_status == task.status:
         return
     if new_status == TaskStatusEnum.completed.value:
-        task.completed_at = datetime.now(timezone.utc)
+        task.completed_at = datetime.now(UTC)
     else:
         task.completed_at = None
 
 
+def _escape_like(term: str) -> str:
+    """Escape LIKE wildcards so a literal `%` or `_` in a search isn't a pattern."""
+    return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 @router.get("", response_model=list[TaskOut])
 def list_tasks(
-    status_filter: Optional[TaskStatusEnum] = Query(default=None, alias="status"),
-    priority: Optional[TaskPriorityEnum] = None,
-    q: Optional[str] = Query(default=None, max_length=100),
+    status_filter: TaskStatusEnum | None = Query(default=None, alias="status"),
+    priority: TaskPriorityEnum | None = None,
+    q: str | None = Query(default=None, max_length=100),
     sort: str = Query(default="created_desc", pattern="^(created_desc|created_asc|priority|due_date|title)$"),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
@@ -65,8 +71,10 @@ def list_tasks(
     if priority is not None:
         stmt = stmt.where(Task.priority == priority.value)
     if q:
-        like = f"%{q.strip()}%"
-        stmt = stmt.where(or_(Task.title.ilike(like), Task.description.ilike(like)))
+        like = f"%{_escape_like(q.strip())}%"
+        stmt = stmt.where(
+            or_(Task.title.ilike(like, escape="\\"), Task.description.ilike(like, escape="\\"))
+        )
 
     if sort == "created_asc":
         stmt = stmt.order_by(Task.created_at.asc())
@@ -80,7 +88,7 @@ def list_tasks(
     else:
         stmt = stmt.order_by(Task.created_at.desc())
 
-    return db.scalars(stmt).all()
+    return db.scalars(stmt.limit(limit).offset(offset)).all()
 
 
 @router.post("", response_model=TaskOut, status_code=status.HTTP_201_CREATED)
@@ -99,7 +107,7 @@ def create_task(
     )
     # A task created directly as completed counts as completed "now".
     if task.status == TaskStatusEnum.completed.value:
-        task.completed_at = datetime.now(timezone.utc)
+        task.completed_at = datetime.now(UTC)
 
     db.add(task)
     db.commit()

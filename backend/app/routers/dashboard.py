@@ -3,10 +3,14 @@ Dashboard aggregation endpoint.
 
 All numbers are computed server-side with SQL aggregates (GROUP BY), not by
 loading every task into Python — this stays fast as a user's task count grows.
+
+The browser passes its local date as `client_date` so "overdue", "due today"
+and the weekly chart are computed against the *user's* day, not the server's
+timezone.
 """
 from datetime import date, timedelta
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -19,7 +23,14 @@ router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
 
 
 @router.get("/summary", response_model=DashboardSummary)
-def summary(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def summary(
+    client_date: date | None = Query(
+        default=None,
+        description="The browser's local date (YYYY-MM-DD); falls back to the server date.",
+    ),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
     mine = Task.user_id == user.id
 
     # --- status & priority breakdowns (GROUP BY aggregates) ---------------
@@ -41,8 +52,8 @@ def summary(db: Session = Depends(get_db), user: User = Depends(get_current_user
     pending = status_counts.get(TaskStatus.PENDING, 0)
     completion_rate = round(completed / total * 100, 1) if total else 0.0
 
-    # --- due-date awareness -----------------------------------------------
-    today = date.today()
+    # --- due-date awareness (against the client's "today", not the server's) --
+    today = client_date or date.today()
     overdue = db.scalar(
         select(func.count())
         .select_from(Task)
