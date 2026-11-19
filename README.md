@@ -118,7 +118,7 @@ Interactive docs at **`/docs`** (Swagger UI) while the server runs.
 | POST   | `/api/auth/register`        | –    | Create account → `{access_token, user}` (201)   |
 | POST   | `/api/auth/login`           | –    | Login → `{access_token, user}`                  |
 | GET    | `/api/auth/me`              | ✔    | Current user profile                            |
-| GET    | `/api/tasks`                | ✔    | List my tasks (`status`, `priority`, `q`, `sort`) |
+| GET    | `/api/tasks`                | ✔    | List my tasks (`status`, `priority`, `q`, `sort`, `limit`/`offset` pagination) |
 | POST   | `/api/tasks`                | ✔    | Create task (201)                               |
 | GET    | `/api/tasks/{id}`           | ✔    | Fetch one task                                  |
 | PATCH  | `/api/tasks/{id}`           | ✔    | Partial update (incl. quick status moves)       |
@@ -154,7 +154,7 @@ frontend/
 ## 8. Run it
 
 ```bash
-cd taskflow
+cd task-manager
 pip install -r backend/requirements.txt
 python -m uvicorn backend.app.main:app --host 0.0.0.0 --port 8000
 ```
@@ -162,17 +162,41 @@ python -m uvicorn backend.app.main:app --host 0.0.0.0 --port 8000
 …or simply `./run.sh`. Then open **http://localhost:8000** and sign in with
 `demo@taskflow.app` / `demo1234` (or register your own account).
 
-Environment variables (all optional):
+### Docker
+
+```bash
+docker build -t taskflow .
+docker run -e TASKFLOW_ENV=production -e TASKFLOW_SECRET=$(openssl rand -hex 32) -p 8000:8000 taskflow
+# or: TASKFLOW_SECRET=$(openssl rand -hex 32) docker compose up
+```
+
+### Tests & lint
+
+```bash
+pip install -r backend/requirements-dev.txt
+pytest          # 34 tests: auth, tenancy, transitions, pagination, dashboard
+ruff check .    # configured in pyproject.toml
+```
+
+CI (`.github/workflows/ci.yml`) runs both on **Ubuntu, Windows and macOS** ×
+Python 3.12/3.13 on every push and PR.
+
+Environment variables:
 
 | Variable                  | Default                          | Purpose                    |
 | ------------------------- | -------------------------------- | -------------------------- |
-| `TASKFLOW_SECRET`         | dev placeholder                  | JWT signing key            |
+| `TASKFLOW_SECRET`         | dev placeholder (warns)          | JWT signing key — **required when `TASKFLOW_ENV=production`** (app refuses to boot without it) |
+| `TASKFLOW_ENV`            | `development`                    | `production` enables fail-fast secret checks |
 | `TASKFLOW_DATABASE_URL`   | `sqlite:///data/taskflow.db`     | e.g. a PostgreSQL URL      |
+| `TASKFLOW_CORS_ORIGINS`   | *(empty = same-origin only)*     | Comma-separated origins, or `*`, for a separately hosted frontend |
 
 ## 9. Production notes
 
 - Set a strong `TASKFLOW_SECRET`; rotate it to invalidate all sessions.
 - Point `TASKFLOW_DATABASE_URL` at PostgreSQL/MySQL — the ORM models need no changes.
-- Put the app behind TLS (Caddy/nginx) and tighten `CORSMiddleware` to your domain.
-- For scale: add refresh tokens, rate-limit `/api/auth/login`, and consider an Alembic
-  migration history in place of `create_all()`.
+- Put the app behind TLS (Caddy/nginx).
+- Built-in protections: per-IP rate limiting on `/api/auth/*` (10 req/min → 429),
+  fail-fast on missing production secret, timing-safe login, LIKE-wildcard escaping,
+  CSP header on the SPA shell.
+- For further scale: swap the in-memory rate limiter for Redis, add refresh tokens,
+  and consider an Alembic migration history in place of `create_all()`.
