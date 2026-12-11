@@ -13,7 +13,7 @@ analytics dashboard — served by a FastAPI backend and a dependency-free SPA fr
 | Layer     | Technology                                                        |
 | --------- | ----------------------------------------------------------------- |
 | Backend   | Python 3.13 · FastAPI · SQLAlchemy 2 (ORM) · PyJWT                 |
-| Database  | SQLite (zero-config) — swap to PostgreSQL via one env var          |
+| Database  | SQLite (zero-config) — optional SQLAlchemy database URLs          |
 | Auth      | PBKDF2-HMAC-SHA256 password hashing · HS256 JWT (7-day expiry)     |
 | Frontend  | Vanilla ES-module SPA (no build step) · hand-rolled CSS design system |
 | Serving   | Uvicorn serves the JSON API **and** the static frontend on one port |
@@ -86,7 +86,7 @@ Every /api/tasks|dashboard request ──▶ Authorization: Bearer <jwt>
 ```
 
 - Tokens are **HS256 JWTs** carrying `sub` (user id), `email`, `iat`, `exp` (7 days), `iss`.
-- Passwords are never stored or logged — only a salted PBKDF2 hash (120k iterations).
+- Passwords are never stored or logged — only a salted PBKDF2 hash (600k iterations).
 - Login on an unknown email runs a dummy hash comparison so **response timing doesn't
   leak** whether an address is registered.
 - The frontend keeps the JWT in `localStorage`; a global 401 interceptor in
@@ -174,7 +174,7 @@ docker run -e TASKFLOW_ENV=production -e TASKFLOW_SECRET=$(openssl rand -hex 32)
 
 ```bash
 pip install -r backend/requirements-dev.txt
-pytest          # 34 tests: auth, tenancy, transitions, pagination, dashboard
+pytest          # 53 tests: auth, tenancy, transitions, pagination, dashboard
 ruff check .    # configured in pyproject.toml
 ```
 
@@ -195,7 +195,7 @@ Environment variables:
 ## 9. Production notes
 
 - Set a strong `TASKFLOW_SECRET`; rotate it to invalidate all sessions.
-- Point `TASKFLOW_DATABASE_URL` at PostgreSQL/MySQL — the ORM models need no changes.
+- Add the appropriate SQLAlchemy driver and set `TASKFLOW_DATABASE_URL` for your database. PostgreSQL/MySQL-style URLs are accepted by SQLAlchemy, but PostgreSQL/MySQL support is not bundled or CI-tested; SQLite is the only zero-config, fully shipped database.
 - Put the app behind TLS (Caddy/nginx).
 - Built-in protections: per-IP rate limiting on `/api/auth/*` (10 req/min → 429),
   fail-fast on missing production secret, timing-safe login, LIKE-wildcard escaping,
