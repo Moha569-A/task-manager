@@ -200,5 +200,11 @@ Environment variables:
 - Built-in protections: per-IP rate limiting on `/api/auth/*` (10 req/min → 429),
   fail-fast on missing production secret, timing-safe login, LIKE-wildcard escaping,
   CSP header on the SPA shell.
+- **Accepted risk — session storage:** the JWT lives in `localStorage` (stateless
+  SPA design), so any same-origin script could read it *if* an XSS primitive
+  existed. Mitigations: CSP (`script-src 'self'`, no inline scripts,
+  `frame-ancestors 'none'`) plus consistent `escapeHtml` at every HTML sink.
+  Revisit (HttpOnly cookie + CSRF defense) if user-generated rich content is
+  ever rendered without encoding.
 - For further scale: swap the in-memory rate limiter for Redis, add refresh tokens,
   and consider an Alembic migration history in place of `create_all()`.
