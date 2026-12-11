@@ -1,6 +1,7 @@
 """Authentication endpoints: register, login, current user."""
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -8,7 +9,7 @@ from ..deps import get_current_user
 from ..models import User
 from ..ratelimit import rate_limit_auth
 from ..schemas import AuthResponse, UserCreate, UserLogin, UserOut
-from ..security import create_access_token, hash_password, verify_password
+from ..security import create_access_token, equalize_login_timing, hash_password, verify_password
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -36,7 +37,17 @@ def register(payload: UserCreate, db: Session = Depends(get_db)):
         password_hash=hash_password(payload.password),
     )
     db.add(user)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # Lost a check-then-insert race against a concurrent register for the
+        # same email: the UNIQUE constraint is the real authority — map the
+        # constraint violation to the same 409 the pre-check returns, never 500.
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An account with this email already exists",
+        ) from None
     db.refresh(user)
 
     token = create_access_token(user.id, user.email)
@@ -49,9 +60,10 @@ def login(payload: UserLogin, db: Session = Depends(get_db)):
     user = db.scalar(select(User).where(User.email == email))
 
     if user is None:
-        # Burn the same amount of CPU as a real verification so response
-        # timing doesn't leak whether an email is registered.
-        verify_password(payload.password, hash_password("timing-equalizer"))
+        # Burn the same PBKDF2 cost as a wrong-password login so response
+        # timing doesn't leak whether an email is registered (precomputed
+        # dummy — hashing per request cost 2x and inverted the curve, I1).
+        equalize_login_timing(payload.password)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect email or password",

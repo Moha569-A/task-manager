@@ -19,7 +19,9 @@ import {
 
 // View state survives re-renders while you stay on the page.
 const state = { q: "", status: "", priority: "", sort: "created_desc" };
+const PAGE_SIZE = 500; // backend cap (limit ≤ 500)
 let tasks = [];
+let hasMore = false; // a full page came back — more rows may exist (I2)
 
 const NEXT_STATUS = {
   pending: "in_progress",
@@ -97,6 +99,14 @@ export async function renderTasks(container) {
 async function onListClick(e) {
   const btn = e.target.closest("[data-action]");
   if (!btn) return;
+
+  // "Load more" sits outside .task-row — handle it before the row lookup.
+  if (btn.dataset.action === "load-more") {
+    btn.disabled = true;
+    await loadList({ append: true });
+    return;
+  }
+
   const row = btn.closest(".task-row");
   const task = tasks.find((t) => t.id === +row.dataset.id);
   if (!task) return;
@@ -122,15 +132,26 @@ async function onListClick(e) {
   }
 }
 
-async function loadList() {
+async function loadList({ append = false } = {}) {
   const listEl = document.getElementById("tasks-list");
   if (!listEl) return;
-  listEl.innerHTML = spinner();
+  if (!append) listEl.innerHTML = spinner();
 
   try {
-    tasks = await api("/tasks", {
-      params: { status: state.status, priority: state.priority, q: state.q, sort: state.sort, limit: 500 },
+    const page = await api("/tasks", {
+      params: {
+        status: state.status,
+        priority: state.priority,
+        q: state.q,
+        sort: state.sort,
+        limit: PAGE_SIZE,
+        offset: append ? tasks.length : 0,
+      },
     });
+    tasks = append ? [...tasks, ...page] : page;
+    // A full page means more rows may exist — offer "Load more" instead of
+    // silently truncating the list at 500 (I2).
+    hasMore = page.length === PAGE_SIZE;
     renderList(listEl);
   } catch (err) {
     listEl.innerHTML = `<div class="empty-state"><span class="empty-icon">${icon(
@@ -157,7 +178,9 @@ function renderList(listEl) {
   }
 
   listEl.innerHTML = `
-    <p class="list-meta-line">${tasks.length} task${tasks.length === 1 ? "" : "s"}</p>
+    <p class="list-meta-line">${hasMore ? `${tasks.length}+` : tasks.length} task${
+    tasks.length === 1 && !hasMore ? "" : "s"
+  }</p>
     ${tasks
       .map(
         (t) => `
@@ -182,7 +205,14 @@ function renderList(listEl) {
         </div>
       </div>`
       )
-      .join("")}`;
+      .join("")}
+    ${
+      hasMore
+        ? `<div class="load-more-row">
+             <button class="btn btn-ghost" data-action="load-more">Load more</button>
+           </div>`
+        : ""
+    }`;
   // NOTE: no event binding here — clicks are handled by the single delegated
   // listener attached once in renderTasks() (onListClick).
 }

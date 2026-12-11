@@ -125,31 +125,58 @@ export function toast(message, type = "success") {
 }
 
 // ---------------------------------------------------------------- modals
-export function openModal(contentHtml, { width = 520 } = {}) {
-  closeModal();
+// The modal currently on screen (if any) plus its dismiss callback, so a
+// user-initiated close (Esc / backdrop click) can settle any promise
+// awaiting it — confirmDialog() callers would otherwise hang forever (L5).
+let _activeModal = null;
+
+export function openModal(contentHtml, { width = 520, onDismiss } = {}) {
+  dismissActive(); // cancel any modal already open (fires its onDismiss)
   const overlay = document.createElement("div");
   overlay.className = "modal-overlay";
   overlay.innerHTML = `<div class="modal" style="max-width:${width}px">${contentHtml}</div>`;
   overlay.addEventListener("mousedown", (e) => {
-    if (e.target === overlay) closeModal();
+    if (e.target === overlay) dismissActive();
   });
   overlay.querySelectorAll("[data-close]").forEach((b) =>
-    b.addEventListener("click", closeModal)
+    b.addEventListener("click", dismissActive)
   );
   document.body.appendChild(overlay);
   requestAnimationFrame(() => overlay.classList.add("show"));
   const first = overlay.querySelector("input:not([type=hidden]), textarea");
   if (first) setTimeout(() => first.focus(), 60);
+  _activeModal = { overlay, onDismiss };
   return overlay;
 }
 
 export function closeModal() {
-  const overlay = document.querySelector(".modal-overlay");
-  if (overlay) overlay.remove();
+  // Programmatic close (save succeeded, confirm answered): just remove it —
+  // the caller settles any promise itself via done()/onSaved.
+  if (_activeModal) {
+    _activeModal.overlay.remove();
+    _activeModal = null;
+  }
+}
+
+function dismissActive() {
+  // User-initiated close (Esc, backdrop, [data-close]): remove the overlay
+  // AND fire onDismiss so awaiting promises settle instead of hanging.
+  if (!_activeModal) return;
+  const { overlay, onDismiss } = _activeModal;
+  _activeModal = null;
+  overlay.remove();
+  if (onDismiss) onDismiss();
 }
 
 export function confirmDialog(title, message) {
   return new Promise((resolve) => {
+    let settled = false;
+    const done = (value) => {
+      if (!settled) {
+        settled = true;
+        resolve(value);
+      }
+    };
     const overlay = openModal(
       `
       <div class="confirm-body">
@@ -161,19 +188,19 @@ export function confirmDialog(title, message) {
           <button type="button" class="btn btn-danger" data-yes>Delete</button>
         </div>
       </div>`,
-      { width: 400 }
+      { width: 400, onDismiss: () => done(false) }
     );
     overlay.querySelector("[data-no]").addEventListener("click", () => {
       closeModal();
-      resolve(false);
+      done(false);
     });
     overlay.querySelector("[data-yes]").addEventListener("click", () => {
       closeModal();
-      resolve(true);
+      done(true);
     });
   });
 }
 
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") closeModal();
+  if (e.key === "Escape") dismissActive();
 });

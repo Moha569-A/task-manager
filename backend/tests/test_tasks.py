@@ -144,3 +144,47 @@ def test_due_date_roundtrip(client):
 
     cleared = client.patch(f"/api/tasks/{t['id']}", json={"due_date": None}, headers=headers).json()
     assert cleared["due_date"] is None
+
+
+# ------------------------------------------------------------------ blank titles (L1)
+def test_blank_title_rejected_on_create_and_update(client):
+    headers = register_user(client, "blank@example.com")
+
+    # Whitespace-only passes pydantic's min_length=1 but must still 422…
+    res = client.post("/api/tasks", json={"title": "   "}, headers=headers)
+    assert res.status_code == 422
+
+    # …and create/update must agree (PATCH used to 422, create to accept).
+    t = _make(client, headers, title="Real title")
+    res = client.patch(f"/api/tasks/{t['id']}", json={"title": "   "}, headers=headers)
+    assert res.status_code == 422
+    # Untouched: the failed PATCH must not have cleared the title.
+    assert client.get(f"/api/tasks/{t['id']}", headers=headers).json()["title"] == "Real title"
+
+
+# ------------------------------------------------------------------ sort stability (I6)
+def test_sort_ties_have_stable_pagination(client):
+    """Identical sort keys (duplicate titles) must not repeat or skip rows
+    across offset pages — every sort ends with an id tiebreaker (I6)."""
+    headers = register_user(client, "ties@example.com")
+    for _ in range(3):
+        _make(client, headers, title="Same title")
+
+    seen = []
+    for offset in range(3):
+        page = client.get(f"/api/tasks?sort=title&limit=1&offset={offset}", headers=headers).json()
+        assert len(page) == 1
+        seen.append(page[0]["id"])
+    assert len(set(seen)) == 3  # all distinct — no repeats, no skips
+
+
+# ------------------------------------------------------------------ UTC offsets (L4)
+def test_datetimes_serialize_with_utc_offset(client):
+    """SQLite drops tzinfo on read-back; serializers must re-attach the UTC
+    offset so browsers don't mis-parse timestamps as local time (L4)."""
+    headers = register_user(client, "tz-tasks@example.com")
+    t = _make(client, headers, title="TZ task", status="completed")
+    assert t["created_at"].endswith("+00:00")
+    assert t["completed_at"].endswith("+00:00")
+    got = client.get(f"/api/tasks/{t['id']}", headers=headers).json()
+    assert got["updated_at"].endswith("+00:00")

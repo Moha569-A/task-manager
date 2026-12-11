@@ -76,17 +76,20 @@ def list_tasks(
             or_(Task.title.ilike(like, escape="\\"), Task.description.ilike(like, escape="\\"))
         )
 
+    # Every sort ends with an `id` tiebreaker: without one, rows that tie on
+    # the sort key (identical titles, identical seed timestamps) have no
+    # guaranteed order, so offset pagination can repeat or skip rows (I6).
     if sort == "created_asc":
-        stmt = stmt.order_by(Task.created_at.asc())
+        stmt = stmt.order_by(Task.created_at.asc(), Task.id.asc())
     elif sort == "priority":
-        stmt = stmt.order_by(PRIORITY_RANK, Task.created_at.desc())
+        stmt = stmt.order_by(PRIORITY_RANK, Task.created_at.desc(), Task.id.desc())
     elif sort == "due_date":
         # Tasks without a due date sink to the bottom.
-        stmt = stmt.order_by(Task.due_date.is_(None), Task.due_date.asc())
+        stmt = stmt.order_by(Task.due_date.is_(None), Task.due_date.asc(), Task.id.asc())
     elif sort == "title":
-        stmt = stmt.order_by(Task.title.asc())
+        stmt = stmt.order_by(Task.title.asc(), Task.id.asc())
     else:
-        stmt = stmt.order_by(Task.created_at.desc())
+        stmt = stmt.order_by(Task.created_at.desc(), Task.id.desc())
 
     return db.scalars(stmt.limit(limit).offset(offset)).all()
 

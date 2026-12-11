@@ -5,6 +5,7 @@ Creates a demo account (demo@taskflow.app / demo1234) with a realistic set
 of tasks so the dashboard, board and charts are alive on first launch.
 """
 import logging
+import os
 from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import func, select
@@ -17,6 +18,15 @@ logger = logging.getLogger("taskflow.seed")
 
 DEMO_EMAIL = "demo@taskflow.app"
 DEMO_PASSWORD = "demo1234"
+
+
+def should_seed_demo() -> bool:
+    """Demo data is a dev convenience — never create the known-credential
+    demo account (demo@taskflow.app / demo1234) on a production deployment
+    unless the operator explicitly opts in with TASKFLOW_SEED_DEMO=1 (L3)."""
+    if os.environ.get("TASKFLOW_ENV", "development").lower() != "production":
+        return True
+    return os.environ.get("TASKFLOW_SEED_DEMO", "").strip().lower() in {"1", "true", "yes"}
 
 
 def _dt(days_ago: int, hour: int = 12) -> datetime:

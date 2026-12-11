@@ -80,6 +80,21 @@ def test_completed_last_7_days_shape(client):
     assert sum(d["count"] for d in days) == 1
 
 
+def test_week_counts_normalizes_driver_key_types():
+    """SQLite's date() returns TEXT; psycopg returns datetime.date. Both must
+    feed the date.isoformat() lookups in summary(), or the weekly chart
+    silently renders all zeros on the advertised PostgreSQL path (bug M2)."""
+    from backend.app.routers.dashboard import _week_counts
+
+    for rows in (
+        [("2026-12-11", 2)],        # SQLite driver: TEXT days
+        [(date(2026, 12, 11), 2)],  # PostgreSQL/psycopg: datetime.date days
+    ):
+        counts = _week_counts(rows)
+        # This is exactly how summary() probes the dict:
+        assert counts.get(date(2026, 12, 11).isoformat(), 0) == 2
+
+
 def test_recent_tasks_limit(client):
     headers = register_user(client, "recent@example.com")
     for i in range(8):

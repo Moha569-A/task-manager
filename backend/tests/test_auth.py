@@ -1,5 +1,6 @@
 """Auth flow tests: register, login, token validation, rate limiting."""
 import jwt
+import pytest
 
 from backend.app.security import ISSUER, SECRET_KEY, hash_password, verify_password
 from conftest import auth_headers, register_user
@@ -131,6 +132,114 @@ def test_rate_limit_headers(client):
     res = client.post("/api/auth/login", json={"email": "rl2@example.com", "password": "x"})
     assert res.status_code == 429
     assert "Retry-After" in res.headers
+
+
+# ------------------------------------------- register race (check-then-insert)
+def test_register_race_maps_integrity_error_to_409():
+    """A concurrent register for the same email loses the UNIQUE race with a
+    409 — never a 500. Simulates commit() raising IntegrityError after the
+    pre-check already passed (the race window auth.py:39 used to expose)."""
+    from fastapi import HTTPException
+    from sqlalchemy.exc import IntegrityError
+
+    from backend.app.routers import auth as auth_router
+    from backend.app.schemas import UserCreate
+
+    rolled_back = []
+
+    class RacingSession:
+        """Pre-check says the email is free; the INSERT then hits the constraint."""
+
+        def scalar(self, _query):
+            return 0
+
+        def add(self, _obj):
+            pass
+
+        def commit(self):
+            raise IntegrityError(
+                "INSERT INTO users ...",
+                {},
+                Exception("UNIQUE constraint failed: users.email"),
+            )
+
+        def rollback(self):
+            rolled_back.append(True)
+
+        def refresh(self, _obj):
+            pass
+
+    payload = UserCreate(full_name="Race User", email="race@example.com", password="password123")
+    with pytest.raises(HTTPException) as exc:
+        auth_router.register(payload, db=RacingSession())
+    assert exc.value.status_code == 409
+    assert exc.value.detail == "An account with this email already exists"
+    assert rolled_back == [True]  # session was rolled back before raising
+
+
+# ------------------------------------------- proxy-aware rate-limit key (H1)
+def test_rate_limit_keys_on_forwarded_ip_when_trusted(client, monkeypatch):
+    monkeypatch.setenv("TASKFLOW_TRUST_PROXY", "1")
+    body = {"email": "fwd@example.com", "password": "wrongpass"}
+
+    # Exhaust the default bucket (direct peer identity)…
+    codes = [client.post("/api/auth/login", json=body).status_code for _ in range(11)]
+    assert codes[:10] == [401] * 10
+    assert codes[10] == 429
+
+    # …a different forwarded client is a different bucket → served again.
+    res = client.post("/api/auth/login", json=body, headers={"X-Forwarded-For": "203.0.113.7"})
+    assert res.status_code == 401
+
+
+def test_rate_limit_ignores_forwarded_header_by_default(client):
+    """Without TASKFLOW_TRUST_PROXY the header is attacker-controlled and must
+    NOT be able to reset anyone's bucket."""
+    body = {"email": "fwd2@example.com", "password": "wrongpass"}
+    for _ in range(10):
+        assert client.post("/api/auth/login", json=body).status_code == 401
+    res = client.post("/api/auth/login", json=body, headers={"X-Forwarded-For": "203.0.113.9"})
+    assert res.status_code == 429  # same bucket as the direct peer
+
+
+def test_timing_equalizer_reuses_one_precomputed_hash():
+    """The unknown-email timing burn must verify against ONE precomputed
+    dummy hash — hashing per request cost 2x the real login path (I1)."""
+    from backend.app import security
+
+    original = security._DUMMY_HASH
+    try:
+        security._DUMMY_HASH = None
+        security.equalize_login_timing("attempt-1")
+        first = security._DUMMY_HASH
+        assert first is not None
+        security.equalize_login_timing("attempt-2")
+        assert security._DUMMY_HASH is first  # memoized, not recomputed per call
+    finally:
+        security._DUMMY_HASH = original
+
+
+def test_full_name_stripped_before_length_check(client):
+    # Whitespace-padded names store trimmed…
+    res = client.post(
+        "/api/auth/register",
+        json={"full_name": "  Ada Lovelace  ", "email": "stripname@example.com", "password": "password123"},
+    )
+    assert res.status_code == 201
+    assert res.json()["user"]["full_name"] == "Ada Lovelace"
+
+    # …and a name that is blank once stripped fails validation (I3).
+    res = client.post(
+        "/api/auth/register",
+        json={"full_name": " a ", "email": "stripname2@example.com", "password": "password123"},
+    )
+    assert res.status_code == 422
+
+
+def test_me_serializes_created_at_with_utc_offset(client):
+    headers = register_user(client, "tzme@example.com")
+    me = client.get("/api/auth/me", headers=headers).json()
+    assert me["created_at"].endswith("+00:00")
 
 
 def test_health_endpoint(client):

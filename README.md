@@ -186,9 +186,11 @@ Environment variables:
 | Variable                  | Default                          | Purpose                    |
 | ------------------------- | -------------------------------- | -------------------------- |
 | `TASKFLOW_SECRET`         | dev placeholder (warns)          | JWT signing key — **required when `TASKFLOW_ENV=production`** (app refuses to boot without it) |
-| `TASKFLOW_ENV`            | `development`                    | `production` enables fail-fast secret checks |
+| `TASKFLOW_ENV`            | `development`                    | `production` enables fail-fast secret checks, hides `/docs`, and skips the demo seed |
 | `TASKFLOW_DATABASE_URL`   | `sqlite:///data/taskflow.db`     | e.g. a PostgreSQL URL      |
 | `TASKFLOW_CORS_ORIGINS`   | *(empty = same-origin only)*     | Comma-separated origins, or `*`, for a separately hosted frontend |
+| `TASKFLOW_TRUST_PROXY`    | `0`                              | Set to `1` **only** when behind a reverse proxy: rate limiting then keys on `X-Forwarded-For` instead of the proxy's IP, so users don't share one 10/min bucket |
+| `TASKFLOW_SEED_DEMO`      | `0`                              | Set to `1` to seed the demo account (`demo@taskflow.app`) even when `TASKFLOW_ENV=production`; in production it is skipped by default |
 
 ## 9. Production notes
 

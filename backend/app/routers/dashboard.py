@@ -22,6 +22,17 @@ from ..schemas import DashboardSummary, DayCount, TaskOut
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
 
 
+def _week_counts(rows) -> dict[str, int]:
+    """Normalize `GROUP BY day` result rows to `YYYY-MM-DD` keys.
+
+    `func.date()` returns TEXT on SQLite but a real `datetime.date` under
+    psycopg — dict keys must match the `date.isoformat()` string lookups
+    below, or the weekly chart silently renders all zeros on PostgreSQL.
+    `str()` yields the ISO form for both driver types.
+    """
+    return {str(day): count for day, count in rows}
+
+
 @router.get("/summary", response_model=DashboardSummary)
 def summary(
     client_date: date | None = Query(
@@ -72,7 +83,7 @@ def summary(
         .where(mine, Task.completed_at.isnot(None), func.date(Task.completed_at) >= week_start.isoformat())
         .group_by("day")
     ).all()
-    day_counts = {d: c for d, c in rows}
+    day_counts = _week_counts(rows)
     completed_last_7_days = [
         DayCount(date=week_start + timedelta(days=i), count=day_counts.get((week_start + timedelta(days=i)).isoformat(), 0))
         for i in range(7)

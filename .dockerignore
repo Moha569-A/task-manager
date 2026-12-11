@@ -1,0 +1,18 @@
+# Build-context exclusions — keeps .git history, local databases and
+# credentials out of the image (Docker `COPY . .` does not honor .gitignore).
+.git
+.github
+.gitignore
+__pycache__
+*.pyc
+*.pyo
+.pytest_cache
+.ruff_cache
+.venv
+venv
+data
+*.db
+*.sqlite3
+.env
+*.log
+.DS_Store

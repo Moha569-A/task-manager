@@ -74,6 +74,23 @@ def verify_password(password: str, stored_hash: str) -> bool:
         return False
 
 
+# --- login timing equalization --------------------------------------------
+# One precomputed dummy hash: verifying against it burns exactly the same
+# PBKDF2 cost as a real wrong-password check, so responses for unknown
+# e-mails take the same time as responses for known e-mails. Created lazily
+# at the iteration count active on first use — hashing on every request (the
+# old approach) cost 2x the real path and *inverted* the timing curve (I1).
+_DUMMY_HASH: str | None = None
+
+
+def equalize_login_timing(password: str) -> None:
+    """Burn one PBKDF2 verification for unknown e-mails (see _DUMMY_HASH)."""
+    global _DUMMY_HASH
+    if _DUMMY_HASH is None:  # benign race: both threads compute valid hashes
+        _DUMMY_HASH = hash_password("timing-equalizer")
+    verify_password(password, _DUMMY_HASH)
+
+
 def create_access_token(user_id: int, email: str) -> str:
     now = datetime.now(UTC)
     payload = {

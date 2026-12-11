@@ -52,7 +52,12 @@ export async function renderBoard(container) {
           </div>
         </section>`;
       }).join("")}
-    </div>`;
+    </div>
+    ${
+      tasks.length >= 500
+        ? `<p class="muted small" style="text-align:center">Showing the first 500 tasks — the board loads at most one page.</p>`
+        : ""
+    }`;
 
   wireBoard(container);
 }

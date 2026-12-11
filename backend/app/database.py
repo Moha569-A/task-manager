@@ -24,6 +24,9 @@ DATABASE_URL = os.environ.get(
 engine = create_engine(
     DATABASE_URL,
     connect_args={"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {},
+    # Detect stale connections (e.g. Postgres restart) at checkout instead of
+    # failing the first request after an outage (I5). Harmless on SQLite.
+    pool_pre_ping=True,
 )
 
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
