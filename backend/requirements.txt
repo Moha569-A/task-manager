@@ -4,3 +4,4 @@ uvicorn[standard]==0.54.0
 sqlalchemy==2.1.9
 PyJWT==2.15.1
 pydantic==2.14.3
+psycopg[binary]>=3.2,<4
